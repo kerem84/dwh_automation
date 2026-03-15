@@ -1,0 +1,7 @@
+{
+  "dependencies": ["./scripts"],
+  "graphs": {
+    "dw_semantic_catalog": "./scripts/generate_semantic_catalog_agents.py:build_graph"
+  },
+  "env": ".env"
+}

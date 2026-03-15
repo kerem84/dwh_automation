@@ -1,0 +1,520 @@
+# ============================================================================
+# ŞABLON 02 — VERİ PROFİLLEME ÇIKTISI
+# ============================================================================
+# Bu dosya, her tablo ve kolona uygulanan istatistiksel profilleme sonuçlarını
+# içerir. Metadata çıkarımının (Şablon 01) üzerine veri içeriği analizi ekler.
+# Üretici: run_profiling.py
+# ============================================================================
+
+profiling_metadata:
+  profiled_at: "2026-03-13T14:45:00Z"
+  source_database: "ecommerce_prod"
+  profiling_duration_seconds: 342.7
+  profiler_version: "1.0.0"
+  sampling_applied: false              # true ise row_sample_limit uygulanmış
+  tables_profiled: 8
+  columns_profiled: 62
+  errors: []
+
+# ============================================================================
+# TABLO PROFİLLERİ
+# ============================================================================
+
+tables:
+
+  # --------------------------------------------------------------------------
+  # customers — Tablo Profili
+  # --------------------------------------------------------------------------
+  - table_name: "customers"
+    schema: "public"
+
+    # --- Tablo Seviyesi İstatistikler ---
+    table_stats:
+      exact_row_count: 1_250_000
+      size_on_disk_mb: 485
+      avg_row_size_bytes: 408
+      last_data_change_estimate: "2026-03-13T14:22:00Z"  # MAX(updated_at) ile tahmin
+      oldest_record: "2019-03-15T00:00:00Z"               # MIN(registration_date)
+      newest_record: "2026-03-13T14:22:00Z"                # MAX(registration_date)
+
+    # --- Primary Key Analizi ---
+    primary_key_analysis:
+      pk_columns: ["customer_id"]
+      is_unique: true
+      has_gaps: true                     # Silinen kayıtlar nedeniyle boşluk var
+      is_sequential: true                # Monoton artan
+      max_gap: 15                        # En büyük ID atlaması
+
+    # --- Duplikasyon Analizi ---
+    duplicate_analysis:
+      potential_duplicate_groups: 0      # PK üzerinde duplikasyon yok
+      columns_checked_for_near_dupes:
+        - columns: ["full_name", "phone"]
+          near_duplicate_pairs: 342      # Aynı isim+telefon farklı customer_id
+          note: "Muhtemel mükerrer müşteri kayıtları"
+        - columns: ["email"]
+          duplicate_count: 0             # UNIQUE constraint var
+
+    # --- Temporal Analiz ---
+    temporal_analysis:
+      cdc_column_candidates:
+        - column: "updated_at"
+          is_monotonic: true
+          coverage: "100%"               # Tüm satırlarda dolu
+          recommendation: "CDC delta kolonu olarak kullanılabilir"
+      record_creation_trend:
+        daily_avg_new_records: 490
+        peak_day: { date: "2025-11-29", count: 8420, note: "Black Friday" }
+        trend: "Yıllık %12 artış"
+
+    # --- Kolon Profilleri ---
+    columns:
+
+      - column_name: "customer_id"
+        data_type: "bigint"
+        # Temel istatistikler
+        total_count: 1_250_000
+        distinct_count: 1_250_000
+        null_count: 0
+        null_percentage: 0.0
+        uniqueness_ratio: 1.0            # distinct / total — 1.0 = tamamen benzersiz
+        # Numerik istatistikler
+        min_value: 1001
+        max_value: 1_251_001
+        mean: 626_001
+        median: 626_001
+        stddev: 360_844
+        # Anahtar adaylığı
+        is_candidate_key: true
+        candidate_key_confidence: 1.0
+        key_type_guess: "surrogate"      # surrogate | natural | composite
+
+      - column_name: "customer_uuid"
+        data_type: "uuid"
+        total_count: 1_250_000
+        distinct_count: 1_250_000
+        null_count: 0
+        null_percentage: 0.0
+        uniqueness_ratio: 1.0
+        # Pattern analizi
+        detected_pattern: "UUID v4 — [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+        pattern_compliance: 100.0        # Tüm değerler bu pattern'e uyuyor (%)
+        # Örnek değerler
+        sample_values:
+          - "a3f1c9e2-7b4d-4e8a-9c1f-2d3e4f5a6b7c"
+          - "b8e2d4f1-3c5a-4b9d-8e7f-1a2b3c4d5e6f"
+          - "c1d2e3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+        # Anahtar adaylığı
+        is_candidate_key: true
+        candidate_key_confidence: 1.0
+        key_type_guess: "natural"
+        cross_system_identifier: true    # Birden fazla sistemde kullanılıyor gibi görünüyor
+
+      - column_name: "email"
+        data_type: "character varying(255)"
+        total_count: 1_250_000
+        distinct_count: 1_248_300
+        null_count: 0
+        null_percentage: 0.0
+        uniqueness_ratio: 0.9986
+        # String istatistikleri
+        min_length: 8
+        max_length: 78
+        avg_length: 24.3
+        # Pattern analizi
+        detected_patterns:
+          - pattern: "*@gmail.com"
+            frequency: "38.2%"
+          - pattern: "*@hotmail.com"
+            frequency: "12.1%"
+          - pattern: "*@outlook.com"
+            frequency: "9.4%"
+          - pattern: "*@*.com.tr"
+            frequency: "7.8%"
+          - pattern: "*@test.internal"
+            frequency: "0.004%"
+            flag: "TEST_DATA"
+        # PII tespiti
+        pii_detection:
+          is_pii: true
+          pii_type: "email_address"
+          confidence: 0.99
+          detection_method: "pattern + column_name"
+        # Anahtar adaylığı
+        is_candidate_key: true
+        candidate_key_confidence: 0.95   # Unique ama küçük duplikasyon var
+        key_type_guess: "natural"
+
+      - column_name: "full_name"
+        data_type: "character varying(200)"
+        total_count: 1_250_000
+        distinct_count: 1_180_000
+        null_count: 0
+        null_percentage: 0.0
+        uniqueness_ratio: 0.944
+        min_length: 3
+        max_length: 85
+        avg_length: 18.2
+        # En sık değerler
+        top_k_values:
+          - { value: "Mehmet Yılmaz", count: 847 }
+          - { value: "Ahmet Demir", count: 623 }
+          - { value: "Fatma Kaya", count: 598 }
+          - { value: "Ali Öztürk", count: 542 }
+          - { value: "Ayşe Çelik", count: 521 }
+        # PII tespiti
+        pii_detection:
+          is_pii: true
+          pii_type: "person_name"
+          confidence: 0.95
+          detection_method: "column_name + value_analysis"
+        is_candidate_key: false
+
+      - column_name: "phone"
+        data_type: "character varying(20)"
+        total_count: 1_250_000
+        distinct_count: 1_050_000
+        null_count: 191_250
+        null_percentage: 15.3
+        uniqueness_ratio: 0.84
+        min_length: 10
+        max_length: 17
+        avg_length: 13.1
+        # Pattern analizi — birden fazla format tespit edildi
+        detected_patterns:
+          - pattern: "+90 5XX XXX XX XX"
+            frequency: "62%"
+            note: "Standart uluslararası format"
+          - pattern: "05XXXXXXXXX"
+            frequency: "28%"
+            note: "Eski ulusal format"
+          - pattern: "Diğer"
+            frequency: "10%"
+            note: "Sabit hat, yurt dışı numaralar"
+        format_inconsistency:
+          is_inconsistent: true
+          severity: "medium"
+          recommendation: "Normalizasyon gerekli — tek formata dönüştür"
+        pii_detection:
+          is_pii: true
+          pii_type: "phone_number"
+          confidence: 0.98
+
+      - column_name: "customer_segment"
+        data_type: "character varying(20)"
+        total_count: 1_250_000
+        distinct_count: 5
+        null_count: 102_500
+        null_percentage: 8.2
+        uniqueness_ratio: 0.000004
+        # Kategorik dağılım
+        value_distribution:
+          - { value: "bronze", count: 483_750, percentage: 42.0 }
+          - { value: "silver", count: 356_750, percentage: 31.0 }
+          - { value: "gold", count: 207_000, percentage: 18.0 }
+          - { value: "platinum", count: 80_500, percentage: 7.0 }
+          - { value: "vip", count: 19_500, percentage: 2.0 }
+        column_type_guess: "categorical_low_cardinality"
+        null_analysis:
+          null_pattern: "temporal"
+          null_concentration: "2019-03 ile 2022-06 arası kayıtlarda yoğun"
+          recommendation: "Default değer ataması veya retroaktif hesaplama"
+
+      - column_name: "registration_date"
+        data_type: "timestamp without time zone"
+        total_count: 1_250_000
+        distinct_count: 1_180_000         # Aynı saniyede birden fazla kayıt
+        null_count: 0
+        null_percentage: 0.0
+        min_value: "2019-03-15T00:00:00"
+        max_value: "2026-03-13T14:22:00"
+        # Zaman dağılımı
+        temporal_distribution:
+          by_year:
+            2019: 85_000
+            2020: 142_000
+            2021: 188_000
+            2022: 215_000
+            2023: 230_000
+            2024: 195_000
+            2025: 165_000
+            2026: 30_000   # Yıl başından bugüne
+          peak_hour: 21     # En çok kayıt saat 21:00'de
+          timezone_guess: "UTC (sunucu saati)"
+
+      - column_name: "is_deleted"
+        data_type: "boolean"
+        total_count: 1_250_000
+        distinct_count: 2
+        null_count: 0
+        null_percentage: 0.0
+        value_distribution:
+          - { value: false, count: 1_211_250, percentage: 96.9 }
+          - { value: true, count: 38_750, percentage: 3.1 }
+        column_type_guess: "soft_delete_flag"
+        recommendation: "DW yüklemesinde WHERE is_deleted = false filtresi uygula"
+
+      - column_name: "updated_at"
+        data_type: "timestamp without time zone"
+        total_count: 1_250_000
+        distinct_count: 1_245_000
+        null_count: 0
+        null_percentage: 0.0
+        min_value: "2019-03-15T00:00:00"
+        max_value: "2026-03-13T14:22:00"
+        # CDC uygunluk analizi
+        cdc_suitability:
+          is_monotonic: true
+          has_index: true
+          covers_all_changes: true        # Her UPDATE bu kolonu günceller (trigger)
+          recommendation: "CDC delta kolonu olarak idealdir"
+
+  # --------------------------------------------------------------------------
+  # orders — Tablo Profili (Kısa gösterim)
+  # --------------------------------------------------------------------------
+  - table_name: "orders"
+    schema: "public"
+    table_stats:
+      exact_row_count: 8_500_000
+      size_on_disk_mb: 2100
+      avg_row_size_bytes: 260
+      last_data_change_estimate: "2026-03-13T14:30:00Z"
+      oldest_record: "2019-03-15"
+      newest_record: "2026-03-13"
+
+    primary_key_analysis:
+      pk_columns: ["order_id"]
+      is_unique: true
+      is_sequential: true
+
+    temporal_analysis:
+      cdc_column_candidates:
+        - column: "updated_at"
+          is_monotonic: true
+          recommendation: "CDC delta kolonu"
+      record_creation_trend:
+        daily_avg_new_records: 3300
+        peak_day: { date: "2025-11-29", count: 42_500, note: "Black Friday" }
+
+    columns:
+      - column_name: "order_id"
+        data_type: "bigint"
+        total_count: 8_500_000
+        distinct_count: 8_500_000
+        null_percentage: 0.0
+        uniqueness_ratio: 1.0
+        is_candidate_key: true
+        key_type_guess: "surrogate"
+
+      - column_name: "order_number"
+        data_type: "character varying(20)"
+        total_count: 8_500_000
+        distinct_count: 8_500_000
+        null_percentage: 0.0
+        uniqueness_ratio: 1.0
+        detected_pattern: "ORD-[0-9]{8}-[0-9]{5}"
+        pattern_compliance: 100.0
+        is_candidate_key: true
+        key_type_guess: "natural"
+        cross_system_identifier: true
+        sample_values:
+          - "ORD-20260101-48271"
+          - "ORD-20251224-12003"
+          - "ORD-20250601-00142"
+
+      - column_name: "customer_id"
+        data_type: "bigint"
+        total_count: 8_500_000
+        distinct_count: 980_000
+        null_percentage: 0.0
+        uniqueness_ratio: 0.115
+        # FK doğrulama
+        fk_validation:
+          references: "customers.customer_id"
+          orphan_count: 0                  # Tüm değerler parent'ta mevcut
+          referential_integrity: "VALID"
+        # İlişki istatistiği
+        relationship_stats:
+          avg_children_per_parent: 8.67    # Ortalama müşteri başına sipariş
+          max_children: 847                # En çok sipariş veren müşteri
+          min_children: 1
+          median_children: 5
+          single_child_parents: 215_000    # Sadece 1 siparişi olan müşteriler
+
+      - column_name: "order_status"
+        data_type: "character varying(20)"
+        total_count: 8_500_000
+        distinct_count: 7
+        null_percentage: 0.0
+        column_type_guess: "categorical_low_cardinality"
+        value_distribution:
+          - { value: "delivered", count: 6_120_000, percentage: 72.0 }
+          - { value: "cancelled", count: 935_000, percentage: 11.0 }
+          - { value: "shipped", count: 680_000, percentage: 8.0 }
+          - { value: "confirmed", count: 340_000, percentage: 4.0 }
+          - { value: "preparing", count: 255_000, percentage: 3.0 }
+          - { value: "pending", count: 127_500, percentage: 1.5 }
+          - { value: "payment_pending", count: 42_500, percentage: 0.5 }
+
+      - column_name: "order_total"
+        data_type: "numeric(12,2)"
+        total_count: 8_500_000
+        distinct_count: 4_200_000
+        null_percentage: 0.0
+        min_value: 29.90
+        max_value: 187_420.00
+        mean: 842.50
+        median: 425.00
+        stddev: 1_850.30
+        percentiles:
+          p5: 59.90
+          p25: 189.90
+          p50: 425.00
+          p75: 989.00
+          p95: 2_890.00
+          p99: 8_450.00
+        # Histogram (20 bucket)
+        histogram:
+          - { bucket: "0-200", count: 1_870_000 }
+          - { bucket: "200-500", count: 2_550_000 }
+          - { bucket: "500-1000", count: 1_700_000 }
+          - { bucket: "1000-2000", count: 1_275_000 }
+          - { bucket: "2000-5000", count: 765_000 }
+          - { bucket: "5000-10000", count: 255_000 }
+          - { bucket: "10000+", count: 85_000 }
+        outlier_analysis:
+          upper_fence: 15_000.00         # Q3 + 3*IQR
+          outlier_count: 42_500
+          outlier_percentage: 0.5
+
+      - column_name: "payment_method"
+        data_type: "character varying(30)"
+        total_count: 8_500_000
+        distinct_count: 5
+        null_percentage: 0.0
+        value_distribution:
+          - { value: "credit_card", count: 4_930_000, percentage: 58.0 }
+          - { value: "debit_card", count: 1_275_000, percentage: 15.0 }
+          - { value: "bank_transfer", count: 1_020_000, percentage: 12.0 }
+          - { value: "pay_at_door", count: 765_000, percentage: 9.0 }
+          - { value: "wallet", count: 510_000, percentage: 6.0 }
+
+      - column_name: "channel"
+        data_type: "character varying(15)"
+        total_count: 8_500_000
+        distinct_count: 4
+        null_percentage: 0.0
+        value_distribution:
+          - { value: "mobile_app", count: 4_080_000, percentage: 48.0 }
+          - { value: "web", count: 2_975_000, percentage: 35.0 }
+          - { value: "mobile_web", count: 1_020_000, percentage: 12.0 }
+          - { value: "call_center", count: 425_000, percentage: 5.0 }
+
+# ============================================================================
+# İMPLİCİT İLİŞKİ KEŞFİ (FK Tanımsız Olabilecek İlişkiler)
+# ============================================================================
+implicit_relationships:
+
+  # Kolon adı benzerliğine dayalı eşleşmeler
+  name_based_matches:
+    - column_a: "orders.customer_id"
+      column_b: "customers.customer_id"
+      name_similarity: 1.0
+      has_explicit_fk: true
+      status: "confirmed"
+
+    - column_a: "inventory.warehouse_code"
+      column_b: null                     # Ayrı warehouse tablosu yok
+      name_similarity: null
+      has_explicit_fk: false
+      status: "orphan_reference"
+      recommendation: "warehouse_code için referans tablo oluşturulmalı veya mevcut ise FK tanımlanmalı"
+
+  # Değer dağılımı eşleşmesine dayalı (Minhash)
+  value_based_matches:
+    - column_a: "orders.customer_id"
+      column_b: "customer_addresses.customer_id"
+      value_overlap_jaccard: 0.78        # %78 örtüşme
+      has_explicit_fk: false             # Direkt FK yok ama dolaylı ilişki var
+      note: "orders.shipping_address_id → customer_addresses üzerinden dolaylı"
+
+  # Cross-table aynı domain tespiti
+  domain_matches:
+    - domain: "TRY para birimi"
+      columns:
+        - "orders.order_total"
+        - "orders.discount_amount"
+        - "order_items.unit_price"
+        - "order_items.line_total"
+        - "products.current_price"
+        - "refunds.refund_amount"
+      note: "Tümü TRY cinsinden parasal değerler — aynı precision/scale kullanmalı"
+
+    - domain: "Durum/Status alanları"
+      columns:
+        - "orders.order_status"
+        - "refunds.refund_status"
+      note: "Her ikisi de yaşam döngüsü durum makinesi — Type 2 SCD için aday"
+
+# ============================================================================
+# VERİ KALİTESİ SORUNLARI ÖZETİ (Otomatik Tespit)
+# ============================================================================
+data_quality_issues:
+
+  - issue_id: "DQ-AUTO-001"
+    severity: "medium"
+    table: "customers"
+    column: "phone"
+    issue_type: "format_inconsistency"
+    description: "Telefon numarası 3+ farklı formatta — normalizasyon gerekli"
+    affected_rows: 350_000
+    affected_percentage: 28.0
+    suggested_fix: "ETL sırasında regex ile +90 5XX XXX XX XX formatına dönüştür"
+
+  - issue_id: "DQ-AUTO-002"
+    severity: "low"
+    table: "customers"
+    column: "customer_segment"
+    issue_type: "null_concentration"
+    description: "2022-06 öncesi kayıtlarda segment bilgisi eksik"
+    affected_rows: 102_500
+    affected_percentage: 8.2
+    suggested_fix: "'unknown' default değeri ata veya geriye dönük hesaplama yap"
+
+  - issue_id: "DQ-AUTO-003"
+    severity: "info"
+    table: "customers"
+    column: "email"
+    issue_type: "test_data"
+    description: "@test.internal domain'li test hesapları mevcut"
+    affected_rows: 50
+    affected_percentage: 0.004
+    suggested_fix: "DW yüklemesinde WHERE email NOT LIKE '%@test.internal' filtresi"
+
+  - issue_id: "DQ-AUTO-004"
+    severity: "warning"
+    table: "inventory"
+    column: "quantity_available"
+    issue_type: "business_rule_violation"
+    description: "Negatif stok değerleri mevcut (race condition)"
+    affected_rows: 12
+    affected_percentage: 0.003
+    suggested_fix: "GREATEST(quantity_available, 0) ile sınırla veya loglayarak raporla"
+
+  - issue_id: "DQ-AUTO-005"
+    severity: "info"
+    table: "customers"
+    columns: ["full_name", "phone"]
+    issue_type: "potential_duplicates"
+    description: "Aynı isim+telefon kombinasyonuna sahip 342 müşteri grubu"
+    affected_rows: 684
+    suggested_fix: "CRM ekibiyle birlikte inceleme — DW'da deduplikasyon kuralı tanımla"
+
+  - issue_id: "DQ-AUTO-006"
+    severity: "low"
+    table: "customer_addresses"
+    column: "postal_code"
+    issue_type: "high_null_rate"
+    description: "Posta kodu alanında %22 NULL oranı"
+    affected_rows: 616_000
+    suggested_fix: "Opsiyonel alan olarak kabul et, raporlamada NULL handling uygula"

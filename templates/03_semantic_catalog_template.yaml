@@ -1,0 +1,603 @@
+# ============================================================================
+# ŞABLON 03 — SEMANTİK KATALOG (LLM TARAFINDAN ZENGİNLEŞTİRİLMİŞ)
+# ============================================================================
+# Bu dosya, metadata + profiling sonuçlarının LLM tarafından iş anlam ve
+# bağlamıyla zenginleştirilmiş halini içerir.
+# Üretici: generate_semantic_catalog.py
+#
+# Önceki iki şablondan FARKI:
+#   Şablon 01 (metadata)  → "Bu kolonda VARCHAR(20) var"         [teknik gerçek]
+#   Şablon 02 (profiling) → "Bu kolonda 5 benzersiz değer var"   [istatistik]
+#   Şablon 03 (semantik)  → "Bu kolon müşteri sadakat seviyesini
+#                             gösterir ve aylık yeniden hesaplanır" [iş anlamı]
+# ============================================================================
+
+catalog_metadata:
+  generated_at: "2026-03-13T15:00:00Z"
+  source_database: "ecommerce_prod"
+  llm_provider: "anthropic"
+  llm_model: "claude-sonnet-4-20250514"
+  generation_cost_usd: 0.42
+  human_review_status: "pending"         # pending | reviewed | approved
+  reviewer: null
+  review_date: null
+  catalog_version: "1.0.0-draft"
+  target_dw_methodology: "data_vault_2.0"
+
+  business_context:
+    domain: "B2C e-ticaret"
+    description: "Elektronik, giyim, ev & yaşam kategorilerinde online satış platformu"
+    primary_currency: "TRY"
+    primary_language: "tr"
+    regulatory_framework: "KVKK (6698 sayılı Kişisel Verilerin Korunması Kanunu)"
+
+# ============================================================================
+# TABLO SEMANTİK TANIMLARI
+# ============================================================================
+
+tables:
+
+  # --------------------------------------------------------------------------
+  # customers
+  # --------------------------------------------------------------------------
+  - table_name: "customers"
+
+    # --- İş Tanımı (LLM tarafından üretildi) ---
+    business_description: >
+      Platformda kayıtlı tüm müşterilerin ana kaydı. Her müşteri, kayıt anında
+      benzersiz bir e-posta adresi ile sisteme girer. Hem bireysel (B2C) hem de
+      kurumsal (B2B) müşteriler bu tabloda tutulur. Müşteri silinmez,
+      soft-delete uygulanır (is_deleted flag).
+
+    business_entity: "Müşteri"
+    entity_description: >
+      İş sürecinin temel aktörü. Sipariş verir, iade yapar, kampanyalardan
+      yararlanır. Müşteri yaşam döngüsü: Kayıt → Aktif → (Segment atanır)
+      → Pasif/Silinmiş. Segmentasyon CRM tarafından aylık olarak yeniden
+      hesaplanır.
+
+    source_system: "CRMHub"
+    data_owner: "CRM Ekibi"
+    grain_description: "Her satır = bir benzersiz müşteri"
+    update_pattern: "Gerçek zamanlı (uygulama INSERT/UPDATE)"
+    soft_delete_column: "is_deleted"
+    cdc_column: "updated_at"
+
+    # --- Kolon Semantik Tanımları ---
+    columns:
+
+      - column_name: "customer_id"
+        business_name: "Müşteri Dahili ID"
+        business_description: >
+          Sistem tarafından otomatik atanan artan sayısal tanımlayıcı.
+          Sadece iç veritabanı ilişkileri için kullanılır. Müşteriye
+          gösterilmez, dış sistemlerle paylaşılmaz.
+        semantic_type: "surrogate_key"
+        sensitivity: "internal"
+        dw_role: "Dahili referans — DW'da hash key üretimi için KULLANILMAZ"
+
+      - column_name: "customer_uuid"
+        business_name: "Müşteri Evrensel Kimliği"
+        business_description: >
+          Müşterinin tüm sistemler arasında benzersiz tanımlayıcısı. CRMHub
+          tarafından kayıt anında UUID v4 formatında üretilir. Pazarlama
+          platformu, destek sistemi ve dış entegrasyonlarda bu alan kullanılır.
+          Müşteri silinse bile bu ID başka bir müşteriye atanmaz.
+        semantic_type: "natural_business_key"
+        sensitivity: "internal"
+        dw_role: "HUB BUSINESS KEY — hub_customer'ın birincil iş anahtarı"
+        immutability: "Asla değişmez"
+
+      - column_name: "email"
+        business_name: "E-posta Adresi"
+        business_description: >
+          Müşterinin kayıtlı e-posta adresi. Giriş (login), sipariş
+          bildirimi ve pazarlama iletişimi için kullanılır. Benzersizdir
+          ancak müşteri tarafından değiştirilebilir.
+        semantic_type: "alternate_business_key"
+        sensitivity: "pii"
+        pii_details:
+          classification: "Kişisel Veri"
+          kvkk_category: "Kimlik Bilgisi"
+          masking_strategy: "Email maskeleme: a***@g***.com"
+          retention_policy: "Hesap silme + 30 gün sonra anonimleştir"
+        dw_role: "Satellite alanı — değişebilir, tarihçe tutulmalı (SCD Type 2)"
+
+      - column_name: "full_name"
+        business_name: "Ad Soyad"
+        business_description: >
+          Müşterinin tam adı ve soyadı tek alanda. Uygulama seviyesinde
+          ayrıştırma yapılmaz. Fatura, kargo etiketi ve müşteri iletişiminde
+          kullanılır.
+        semantic_type: "descriptive_attribute"
+        sensitivity: "pii"
+        pii_details:
+          classification: "Kişisel Veri"
+          kvkk_category: "Kimlik Bilgisi"
+          masking_strategy: "İlk harf + ***: M*** Y***"
+          retention_policy: "Hesap silme + 30 gün sonra anonimleştir"
+        dw_role: "Satellite alanı (sat_customer_details)"
+        data_quality_notes:
+          - "Ayrıştırma (ad/soyad) DW tarafında yapılabilir ama %100 doğruluk garanti edilemez"
+
+      - column_name: "phone"
+        business_name: "Telefon Numarası"
+        business_description: >
+          Müşterinin birincil cep telefonu numarası. SMS bildirim, kargo
+          takip ve iki faktörlü doğrulama için kullanılır. Opsiyonel alan —
+          her müşteride dolu değildir.
+        semantic_type: "descriptive_attribute"
+        sensitivity: "pii"
+        pii_details:
+          classification: "Kişisel Veri"
+          kvkk_category: "İletişim Bilgisi"
+          masking_strategy: "+90 5** *** ** 42"
+        dw_role: "Satellite alanı"
+        data_quality_notes:
+          - "Format tutarsızlığı var — ETL'de normalizasyon gerekli"
+          - "Önerilen hedef format: +905XXXXXXXXX (E.164)"
+        transformation_rules:
+          - rule: "normalize_phone"
+            description: >
+              CASE
+                WHEN phone LIKE '05%' THEN '+9' || phone
+                WHEN phone LIKE '+90%' THEN REPLACE(phone, ' ', '')
+                ELSE phone
+              END
+
+      - column_name: "customer_segment"
+        business_name: "Müşteri Segmenti"
+        business_description: >
+          CRM sistemi tarafından atanan sadakat segmenti. Satın alma sıklığı
+          ve toplam harcamaya göre ayda bir otomatik hesaplanır.
+          Segmentler: bronze (yeni/düşük), silver, gold, platinum, vip.
+          Kampanya hedefleme ve fiyatlandırma stratejisinde kullanılır.
+        semantic_type: "categorical_attribute"
+        sensitivity: "internal"
+        dw_role: "Satellite alanı — SCD Type 2 (segment geçişleri tarihsel olarak izlenmeli)"
+        allowed_values:
+          bronze: "Yeni veya düşük harcamalı müşteriler"
+          silver: "Orta seviye düzenli müşteriler"
+          gold: "Yüksek harcamalı sadık müşteriler"
+          platinum: "Çok yüksek harcama, sık alışveriş"
+          vip: "En değerli müşteriler — özel hizmet"
+        data_quality_notes:
+          - "2022-06 öncesi kayıtlarda NULL — default 'unknown' atanmalı"
+
+      - column_name: "registration_date"
+        business_name: "Kayıt Tarihi"
+        business_description: >
+          Müşterinin hesap oluşturma tarihi ve saati (UTC). Müşteri
+          yaşı (tenure), kohort analizi ve müşteri elde tutma (retention)
+          hesaplamalarında kullanılır.
+        semantic_type: "event_timestamp"
+        sensitivity: "non_sensitive"
+        dw_role: "Satellite alanı — değişmez, ancak analitik değeri yüksek"
+        analytics_value: >
+          Kohort analizi için temel tarih. Müşteri yaşı =
+          CURRENT_DATE - registration_date. Aylık kohort: DATE_TRUNC('month', registration_date)
+
+      - column_name: "is_deleted"
+        business_name: "Silinme Durumu"
+        business_description: >
+          Soft-delete flag. true ise müşteri hesabını kapatmış veya KVKK
+          kapsamında silme talep etmiştir. Aktif uygulamada bu kayıtlar
+          listelenmez ancak tarihsel analizde dahil edilebilir.
+        semantic_type: "soft_delete_flag"
+        sensitivity: "non_sensitive"
+        dw_role: "Satellite alanı + filtre koşulu"
+        dw_handling: >
+          DW'ya yükleme sırasında iki seçenek:
+          (a) Tüm kayıtları yükle, is_deleted'ı satellite'te tut — tarihsel analiz
+          (b) Sadece is_deleted=false olanları yükle — performans
+          Önerilen: (a), çünkü silinen müşterilerin geçmiş siparişleri anlamlıdır.
+
+      - column_name: "updated_at"
+        business_name: "Son Güncelleme Zamanı"
+        business_description: >
+          Kaydın son değiştirilme zamanı. Trigger ile otomatik güncellenir.
+          Change Data Capture (CDC) mekanizmasında delta tespit kolonu olarak kullanılır.
+        semantic_type: "cdc_timestamp"
+        sensitivity: "non_sensitive"
+        dw_role: "Teknik alan — CDC delta tespiti. DW satellite'ine LOAD_DATE olarak aktarılmaz."
+
+    # --- Data Vault Mapping Önerisi ---
+    dw_mapping:
+      entity_type: "Hub"
+      hub_name: "hub_customer"
+      business_key:
+        column: "customer_uuid"
+        rationale: >
+          UUID tüm sistemlerde benzersiz ve değişmezdir. email de benzersiz
+          ancak müşteri tarafından değiştirilebilir. customer_id surrogate
+          olduğu için business key olarak uygun değildir.
+      alternate_keys:
+        - column: "email"
+          note: "Alternatif doğal anahtar — Same-As Link ile eşlenebilir"
+      satellites:
+        - satellite_name: "sat_customer_details"
+          source_columns:
+            - "email"
+            - "full_name"
+            - "phone"
+            - "customer_segment"
+            - "is_deleted"
+          change_detection: "HASH(email, full_name, phone, customer_segment, is_deleted)"
+          scd_type: 2
+          driving_key: null
+        - satellite_name: "sat_customer_registration"
+          source_columns:
+            - "registration_date"
+          change_detection: null          # Değişmez alan
+          scd_type: 1
+      pii_satellites:
+        - satellite_name: "sat_customer_pii"
+          description: "KVKK kapsamında ayrı tutulması gereken kişisel veriler"
+          source_columns: ["email", "full_name", "phone"]
+          encryption: "AES-256"
+          access_policy: "Sadece yetkili personel"
+          note: >
+            PII alanlarını ayrı satellite'te tutma stratejisi — erişim kontrolü
+            ve KVKK uyumluluğu için önerilir. Maskelenmiş sürüm
+            sat_customer_details'ta kalır.
+
+  # --------------------------------------------------------------------------
+  # orders
+  # --------------------------------------------------------------------------
+  - table_name: "orders"
+
+    business_description: >
+      Müşterilerin verdiği tüm siparişler. Her sipariş bir veya daha fazla
+      ürün satırı (order_items) içerir. Sipariş durum geçişleri ile
+      yaşam döngüsü izlenir. İptal edilen siparişler silinmez.
+
+    business_entity: "Sipariş"
+    entity_description: >
+      İş sürecinin temel işlem birimi. Müşteri → Sipariş → Ürün kalemler
+      → Ödeme → Kargo → Teslimat/İade zincirinin merkezinde yer alır.
+      Gelir, müşteri değeri ve operasyonel performans metriklerinin
+      birincil kaynağıdır.
+
+    source_system: "ShopEngine"
+    data_owner: "E-Ticaret Ekibi"
+    grain_description: "Her satır = bir benzersiz sipariş"
+    update_pattern: "Gerçek zamanlı — durum değişikliklerinde UPDATE"
+    cdc_column: "updated_at"
+
+    columns:
+
+      - column_name: "order_id"
+        business_name: "Sipariş Dahili ID"
+        business_description: "Otomatik artan dahili tanımlayıcı"
+        semantic_type: "surrogate_key"
+        dw_role: "DW'da kullanılmaz — hash key üretimi order_number üzerinden"
+
+      - column_name: "order_number"
+        business_name: "Sipariş Numarası"
+        business_description: >
+          Müşteriye, faturaya ve kargoya yansıyan sipariş tanımlayıcısı.
+          Format: ORD-YYYYMMDD-XXXXX. Müşteri destek hattında, fatura
+          sorgulamada ve kargo takibinde bu numara kullanılır.
+        semantic_type: "natural_business_key"
+        dw_role: "HUB BUSINESS KEY — hub_order'ın birincil iş anahtarı"
+        immutability: "Asla değişmez"
+
+      - column_name: "customer_id"
+        business_name: "Müşteri Referansı"
+        business_description: "Siparişi veren müşterinin dahili ID'si"
+        semantic_type: "foreign_key"
+        dw_role: "LINK oluşturur — link_order_customer (hub_order ↔ hub_customer)"
+        link_details:
+          link_name: "link_order_customer"
+          hub_references:
+            - hub: "hub_order"
+              business_key_source: "order_number"
+            - hub: "hub_customer"
+              business_key_source: "customer_uuid (customers tablosundan JOIN ile)"
+          note: >
+            Link üretiminde customer_id üzerinden customers tablosuna JOIN yapılıp
+            customer_uuid alınmalıdır. Link'in hash key'i iki hub'ın business
+            key'lerinin birleşiminden üretilir.
+
+      - column_name: "order_status"
+        business_name: "Sipariş Durumu"
+        business_description: >
+          Siparişin mevcut durumu. Durum makinesi:
+          pending → payment_pending → confirmed → preparing → shipped → delivered.
+          Her noktadan cancelled durumuna geçiş mümkündür.
+        semantic_type: "status_lifecycle"
+        dw_role: "Satellite alanı — SCD Type 2 (her durum değişikliği yeni satır)"
+        analytics_value: >
+          Sipariş yaşam döngüsü analizi, ortalama teslim süresi,
+          iptal oranı, darboğaz tespiti. Status transition timestamps
+          yoksa updated_at ile tahmin edilebilir.
+        satellite_detail:
+          satellite_name: "sat_order_status"
+          scd_type: 2
+          note: "Her durum değişikliği ayrı satellite satırı olarak kayıt edilmeli"
+
+      - column_name: "order_date"
+        business_name: "Sipariş Tarihi"
+        business_description: "Siparişin oluşturulma zamanı (UTC)"
+        semantic_type: "event_timestamp"
+        dw_role: "Satellite alanı + Date dimension FK'sı"
+        analytics_value: >
+          Zaman serisi analizi, mevsimsellik, kohort, trend.
+          Date dimension'a bağlanarak yıl/ay/hafta/gün/bayram analizi yapılır.
+
+      - column_name: "order_total"
+        business_name: "Sipariş Toplam Tutarı"
+        business_description: >
+          Siparişin toplam tutarı (TRY, KDV dahil). Ürün fiyatları +
+          kargo ücreti - indirim tutarı. İade sonrası güncellenmez.
+        semantic_type: "monetary_measure"
+        sensitivity: "business_confidential"
+        dw_role: "Satellite alanı (sat_order_details) — fact tablosunda measure olacak"
+        analytics_value: >
+          Gelir raporlama, ortalama sipariş değeri (AOV), müşteri yaşam boyu
+          değeri (CLV), gelir trendi. Gerçek gelir için refunds tablosundaki
+          iade tutarları düşülmelidir.
+        business_rules:
+          - "Net gelir = order_total - COALESCE(toplam_iade_tutarı, 0)"
+          - "order_total = SUM(order_items.line_total) + kargo - indirim"
+
+      - column_name: "discount_amount"
+        business_name: "İndirim Tutarı"
+        business_description: "Uygulanan toplam indirim (kupon + kampanya)"
+        semantic_type: "monetary_measure"
+        dw_role: "Satellite alanı"
+        analytics_value: "İndirim etki analizi, kampanya ROI"
+
+      - column_name: "shipping_address_id"
+        business_name: "Teslimat Adresi"
+        business_description: "Teslimat adresi referansı. Dijital ürünlerde NULL."
+        semantic_type: "foreign_key"
+        dw_role: "Opsiyonel LINK — link_order_address (eğer adres ayrı hub ise)"
+
+      - column_name: "payment_method"
+        business_name: "Ödeme Yöntemi"
+        business_description: "Kullanılan ödeme yöntemi"
+        semantic_type: "categorical_attribute"
+        dw_role: "Satellite alanı"
+        analytics_value: "Ödeme yöntemi dağılımı, dönüşüm oranı karşılaştırması"
+
+      - column_name: "channel"
+        business_name: "Satış Kanalı"
+        business_description: "Siparişin verildiği platform"
+        semantic_type: "categorical_attribute"
+        dw_role: "Satellite alanı"
+        analytics_value: "Kanal performans karşılaştırması, mobil vs web dönüşüm"
+
+    dw_mapping:
+      entity_type: "Hub"
+      hub_name: "hub_order"
+      business_key:
+        column: "order_number"
+        rationale: "Tüm sistemlerde (fatura, kargo, CRM) kullanılan benzersiz tanımlayıcı"
+      links:
+        - link_name: "link_order_customer"
+          target_hub: "hub_customer"
+          fk_column: "customer_id"
+          resolve_to_bk: "JOIN customers ON orders.customer_id = customers.customer_id → customer_uuid"
+        - link_name: "link_order_address"
+          target_hub: "hub_address (opsiyonel)"
+          fk_column: "shipping_address_id"
+          note: "Adres hub olarak modellenirse"
+      satellites:
+        - satellite_name: "sat_order_status"
+          source_columns: ["order_status"]
+          scd_type: 2
+          change_detection: "order_status"
+          note: "Her durum değişikliği tarihsel satır"
+        - satellite_name: "sat_order_details"
+          source_columns: ["order_total", "discount_amount", "payment_method", "channel", "order_date"]
+          scd_type: 1
+          change_detection: "HASH(order_total, discount_amount, payment_method, channel)"
+          note: "Bu alanlar genellikle sipariş oluşturulduktan sonra değişmez"
+
+# ============================================================================
+# ÇAPRAZ TABLO İŞ KURALLARI
+# ============================================================================
+cross_table_business_rules:
+
+  - rule_id: "BR-001"
+    name: "Net Gelir Hesaplaması"
+    description: >
+      Bir siparişin net geliri: order_total - toplam iade tutarı.
+      İade bilgisi refunds tablosundan aggregation ile hesaplanır.
+    sql_expression: >
+      orders.order_total - COALESCE(
+        (SELECT SUM(r.refund_amount) FROM refunds r
+         WHERE r.order_id = orders.order_id AND r.refund_status = 'completed'), 0
+      )
+    affected_tables: ["orders", "refunds"]
+    dw_implementation: "Business Vault veya Information Mart seviyesinde hesaplanmalı"
+
+  - rule_id: "BR-002"
+    name: "Sipariş Tutarı Doğrulama"
+    description: >
+      order_total ≈ SUM(order_items.line_total) + kargo - indirim.
+      Küçük yuvarlama farkları (%0.01) kabul edilir.
+    sql_expression: >
+      ABS(o.order_total - (
+        SELECT SUM(oi.line_total) FROM order_items oi
+        WHERE oi.order_id = o.order_id
+      ) + o.discount_amount) < 1.00
+    affected_tables: ["orders", "order_items"]
+
+  - rule_id: "BR-003"
+    name: "Müşteri Yaşam Boyu Değeri (CLV)"
+    description: >
+      Bir müşterinin toplam net harcaması. Segmentasyon ve pazarlama
+      bütçesi dağılımında kullanılır.
+    sql_expression: >
+      SUM(orders.order_total) - SUM(refunds.refund_amount)
+      GROUP BY customer_id
+    affected_tables: ["customers", "orders", "refunds"]
+    dw_implementation: "Information Mart'ta materialized view veya Point-in-Time tablo"
+
+# ============================================================================
+# ÖNERİLEN DATA VAULT MODEL HARİTASI
+# ============================================================================
+suggested_data_vault:
+  hubs:
+    - name: "hub_customer"
+      business_key: "customer_uuid"
+      source: "customers"
+      hash_key_formula: "MD5(UPPER(TRIM(customer_uuid)))"
+
+    - name: "hub_order"
+      business_key: "order_number"
+      source: "orders"
+      hash_key_formula: "MD5(UPPER(TRIM(order_number)))"
+
+    - name: "hub_product"
+      business_key: "sku"
+      source: "products"
+      hash_key_formula: "MD5(UPPER(TRIM(sku)))"
+
+    - name: "hub_refund"
+      business_key: "refund_number"
+      source: "refunds"
+      hash_key_formula: "MD5(UPPER(TRIM(refund_number)))"
+
+    - name: "hub_warehouse"
+      business_key: "warehouse_code"
+      source: "inventory"
+      hash_key_formula: "MD5(UPPER(TRIM(warehouse_code)))"
+
+    - name: "hub_category"
+      business_key: "category_id::varchar"
+      source: "categories"
+      hash_key_formula: "MD5(CAST(category_id AS VARCHAR))"
+
+  links:
+    - name: "link_order_customer"
+      hubs: ["hub_order", "hub_customer"]
+      source: "orders JOIN customers ON orders.customer_id = customers.customer_id"
+
+    - name: "link_order_product"
+      hubs: ["hub_order", "hub_product"]
+      source: "order_items JOIN orders ON ... JOIN products ON ..."
+
+    - name: "link_product_category"
+      hubs: ["hub_product", "hub_category"]
+      source: "products"
+
+    - name: "link_product_warehouse"
+      hubs: ["hub_product", "hub_warehouse"]
+      source: "inventory"
+
+    - name: "link_refund_order"
+      hubs: ["hub_refund", "hub_order"]
+      source: "refunds JOIN orders ON ..."
+
+  satellites:
+    - name: "sat_customer_details"
+      parent: "hub_customer"
+      type: "SCD-2"
+      columns: ["email", "full_name", "phone", "customer_segment", "is_deleted"]
+
+    - name: "sat_order_status"
+      parent: "hub_order"
+      type: "SCD-2"
+      columns: ["order_status"]
+
+    - name: "sat_order_details"
+      parent: "hub_order"
+      type: "SCD-1"
+      columns: ["order_total", "discount_amount", "payment_method", "channel", "order_date"]
+
+    - name: "sat_order_product_detail"
+      parent: "link_order_product"
+      type: "SCD-1"
+      columns: ["quantity", "unit_price", "line_total"]
+
+    - name: "sat_product_details"
+      parent: "hub_product"
+      type: "SCD-2"
+      columns: ["product_name", "brand", "current_price", "is_active"]
+
+    - name: "sat_inventory_levels"
+      parent: "link_product_warehouse"
+      type: "SCD-2"
+      columns: ["quantity_on_hand", "quantity_reserved", "quantity_available"]
+
+    - name: "sat_refund_details"
+      parent: "hub_refund"
+      type: "SCD-2"
+      columns: ["refund_amount", "refund_reason", "refund_status"]
+
+# ============================================================================
+# PII ENVANTERİ — KVKK UYUMLULUK
+# ============================================================================
+pii_inventory:
+  - table: "customers"
+    columns:
+      - column: "email"
+        pii_type: "email_address"
+        kvkk_category: "Kimlik Bilgisi"
+        masking: "a***@g***.com"
+      - column: "full_name"
+        pii_type: "person_name"
+        kvkk_category: "Kimlik Bilgisi"
+        masking: "M*** Y***"
+      - column: "phone"
+        pii_type: "phone_number"
+        kvkk_category: "İletişim Bilgisi"
+        masking: "+90 5** *** ** 42"
+
+  - table: "customer_addresses"
+    columns:
+      - column: "full_address"
+        pii_type: "physical_address"
+        kvkk_category: "İletişim Bilgisi"
+        masking: "***** Mah. ***** Sok. No:* İstanbul"
+
+  recommended_strategy: >
+    PII alanları için ayrı satellite tabloları (sat_customer_pii)
+    oluşturulması ve AES-256 ile şifrelenmesi önerilir. Analitik
+    sorgularda maskelenmiş sürümler kullanılır. KVKK silme talebi
+    geldiğinde sadece PII satellite'inden silme yapılır, hub ve
+    diğer satellite'ler korunur.
+
+# ============================================================================
+# VERİ KALİTESİ KURALLARI (LLM tarafından önerilen)
+# ============================================================================
+suggested_quality_rules:
+  - id: "DQ-SEM-001"
+    table: "orders"
+    rule: "order_total ilgili order_items toplamı ile tutarlı olmalı"
+    check_sql: >
+      SELECT o.order_id
+      FROM orders o
+      LEFT JOIN (SELECT order_id, SUM(line_total) s FROM order_items GROUP BY order_id) oi
+        ON o.order_id = oi.order_id
+      WHERE ABS(o.order_total - COALESCE(oi.s, 0) + o.discount_amount) > 1.00
+    severity: "warning"
+
+  - id: "DQ-SEM-002"
+    table: "inventory"
+    rule: "Stok miktarı negatif olmamalı"
+    check_sql: "SELECT * FROM inventory WHERE quantity_available < 0"
+    severity: "critical"
+
+  - id: "DQ-SEM-003"
+    table: "customers"
+    rule: "Test hesapları filtreli yüklenmeli"
+    check_sql: "SELECT * FROM customers WHERE email LIKE '%@test.internal'"
+    severity: "info"
+    dw_action: "WHERE email NOT LIKE '%@test.internal' filtresi ekle"
+
+  - id: "DQ-SEM-004"
+    table: "customers"
+    rule: "customer_segment NULL ise 'unknown' ata"
+    check_sql: "SELECT * FROM customers WHERE customer_segment IS NULL"
+    severity: "low"
+    dw_action: "COALESCE(customer_segment, 'unknown')"
+
+  - id: "DQ-SEM-005"
+    table: "orders"
+    rule: "Gelecek tarihli sipariş olmamalı"
+    check_sql: "SELECT * FROM orders WHERE order_date > CURRENT_TIMESTAMP"
+    severity: "critical"

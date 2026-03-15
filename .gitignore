@@ -1,0 +1,25 @@
+# Environment
+.env
+__pycache__/
+*.pyc
+
+# LangGraph API cache
+.langgraph_api/
+
+# Claude Code
+.claude/
+
+# Outputs
+outputs/
+tests/outputs/
+
+# Checkpoints
+.checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

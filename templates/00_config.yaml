@@ -1,0 +1,140 @@
+# ============================================================================
+# ADIM 1 — KAYNAK KEŞFİ VE PROFİLLEME YAPILANDIRMASI
+# ============================================================================
+# Bu dosya, Adım 1 pipeline'ının tüm ayarlarını içerir.
+# Kullanım: Her yeni kaynak sistem için bu dosyayı doldurun.
+# ============================================================================
+
+# --- Kaynak Veritabanı Bağlantı Bilgileri ---
+source_connection:
+  dialect: postgresql          # postgresql | mysql | oracle | mssql | snowflake
+  host: localhost
+  port: 5432
+  database: ecommerce_prod
+  schema: public
+  username: "${DB_USER}"       # Ortam değişkeninden oku
+  password: "${DB_PASSWORD}"   # Ortam değişkeninden oku
+  options:
+    connect_timeout: 30
+    application_name: "dw_automation_step1"
+
+# --- Hangi tabloları tara (boş bırakılırsa tüm tablolar taranır) ---
+scope:
+  include_tables: []           # ["customers", "orders"] gibi belirli tablolar
+  exclude_tables:              # Bu tabloları hariç tut
+    - "schema_migrations"
+    - "ar_internal_metadata"
+    - "pg_stat_*"
+  include_views: false         # View'ları da dahil et mi?
+  exclude_patterns:            # Regex ile hariç tutma
+    - "^tmp_.*"
+    - "^backup_.*"
+    - ".*_staging$"
+
+# --- Metadata Çıkarım Ayarları ---
+metadata_extraction:
+  extract_ddl: true
+  extract_foreign_keys: true
+  extract_indexes: true
+  extract_constraints: true    # CHECK, UNIQUE, NOT NULL
+  extract_comments: true       # DB seviyesinde tanımlı COMMENT'ler
+  extract_triggers: true
+  extract_sequences: true
+  extract_partitions: true
+  output_file: "outputs/01_metadata_raw.yaml"
+
+# --- Data Profiling Ayarları ---
+data_profiling:
+  enabled: true
+  output_file: "outputs/02_data_profile.yaml"
+
+  # Global ayarlar
+  row_sample_limit: 1_000_000    # Büyük tablolarda sampling (0 = hepsini tara)
+  timeout_per_table_seconds: 300  # Tablo başına max süre
+
+  # Kolon bazlı profiling ayarları
+  column_profiling:
+    basic_stats: true              # count, distinct, null%, min, max, avg
+    value_distribution: true       # Kategorik alanlar için dağılım
+    top_k_values: 10               # En sık K değer
+    pattern_detection: true        # Regex pattern tespiti
+    histogram_buckets: 20          # Numerik alanlar için histogram
+    sample_values_count: 5         # Örnek değer sayısı
+
+  # Tablo bazlı profiling ayarları
+  table_profiling:
+    row_count: true
+    size_on_disk: true
+    last_modified_estimate: true   # updated_at kolonundan tahmin
+    duplicate_detection: true      # Potansiyel duplikasyon analizi
+    pk_uniqueness_check: true
+
+  # İlişki keşfi ayarları
+  relationship_discovery:
+    fk_based: true                 # Tanımlı FK'ları çıkar
+    name_based: true               # Kolon adı benzerliği ile implicit FK
+    value_based: true              # Değer dağılımı eşleme (Minhash)
+    name_similarity_threshold: 0.8 # Jaccard benzerlik eşiği
+    value_overlap_threshold: 0.7   # Değer örtüşme eşiği
+
+# --- Semantik Katalog Üretimi (LLM) Ayarları ---
+semantic_catalog:
+  enabled: true
+  output_file: "outputs/03_semantic_catalog.yaml"
+
+  llm_provider: "anthropic"        # anthropic | openai | azure_openai
+  llm_model: "claude-sonnet-4-20250514"
+  api_key: "${ANTHROPIC_API_KEY}"
+
+  # Üretim stratejisi
+  generation:
+    batch_size: 5                  # Kaç tablo aynı anda LLM'e gönderilsin
+    max_retries: 3                 # Başarısız istek yeniden deneme
+    temperature: 0.1               # Düşük = tutarlı çıktı
+    include_dw_mapping_suggestion: true  # Hub/Link/Sat önerisi yap mı?
+    include_pii_classification: true     # PII tespiti yap mı?
+    include_quality_rules: true          # DQ kuralı öner mi?
+    target_dw_methodology: "data_vault_2.0"  # data_vault_2.0 | kimball | inmon
+
+  # Ek bağlam (varsa)
+  business_context:
+    domain: "B2C e-ticaret platformu"
+    description: "Elektronik, giyim, ev & yaşam kategorilerinde online satış"
+    glossary_file: null              # İş terimleri sözlüğü (varsa path)
+    existing_dw_model_file: null     # Mevcut DW modeli (varsa path)
+
+# --- Multi-Agent Pipeline Ayarları (LangGraph) ---
+# generate_semantic_catalog_agents.py tarafından kullanılır.
+# Mevcut generate_semantic_catalog.py bu bölümü yok sayar.
+agent_pipeline:
+  enabled: true
+  llm:
+    provider: "openrouter"           # OpenRouter üzerinden farklı modeller kullanılabilir
+    base_url: "https://openrouter.ai/api/v1"
+    model: "google/gemini-2.5-flash"
+    temperature: 0.0
+    max_tokens: 4096
+    max_retries: 3
+  agents:
+    source_expert:
+      batch_columns: true            # Kolon analizini toplu batch olarak yap
+      max_columns_per_batch: 20      # Batch başına max kolon sayısı
+    target_expert:
+      methodology: "data_vault_2.0"
+      include_pii_satellites: true   # PII alanları için ayrı satellite öner
+    mapping_agent:
+      max_clarification_rounds: 2    # Max feedback loop iterasyonu
+      include_business_rules: true   # Çapraz tablo iş kuralları üret
+      include_quality_rules: true    # Veri kalitesi kuralları öner
+  checkpointing:
+    enabled: false
+    backend: "memory"                # memory | sqlite
+  output_file: "outputs/03_semantic_catalog.yaml"
+
+# --- Çıktı Formatı ---
+output:
+  format: yaml                     # yaml | json
+  encoding: utf-8
+  combined_output_file: "outputs/04_step1_combined_output.yaml"
+  generate_summary_report: true
+  summary_report_file: "outputs/05_step1_summary_report.md"

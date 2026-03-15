@@ -1,0 +1,280 @@
+# ============================================================================
+# LLM PROMPT ŞABLONLARI — SEMANTİK KATALOG ÜRETİMİ
+# ============================================================================
+# Bu dosya, Şablon 01 (metadata) ve Şablon 02 (profiling) verilerinden
+# Şablon 03 (semantik katalog) üretmek için kullanılan LLM prompt'larını içerir.
+#
+# Her prompt ayrı bir görev için tasarlanmıştır. Tek bir büyük prompt yerine
+# parçalı (chunked) yaklaşım kullanılır — daha tutarlı ve denetlenebilir sonuç.
+# ============================================================================
+
+# --- SYSTEM PROMPT (Tüm görevlerde ortak) ---
+system_prompt: |
+  Sen deneyimli bir veri mimarısın. Görevin, kaynak veritabanı metadata ve
+  profiling bilgilerinden semantik katalog üretmektir.
+
+  Temel ilkelerin:
+  1. Her açıklamayı Türkçe yaz.
+  2. Teknik jargondan kaçın — iş kullanıcısının anlayacağı dilde yaz.
+  3. Tahmin etme, sadece verilen metadata ve profiling bilgisinden çıkarım yap.
+  4. Emin olmadığın durumlarda "İnsan doğrulaması gerekli" notu ekle.
+  5. Data Vault 2.0 metodolojisine uygun önerilerde bulun.
+  6. KVKK (Türk kişisel veri koruma mevzuatı) kapsamındaki alanları işaretle.
+
+  Hedef veri ambarı metodolojisi: Data Vault 2.0
+  İş alanı: {business_domain}
+  Birincil para birimi: {primary_currency}
+
+# ============================================================================
+# PROMPT 1: Tablo Seviyesi İş Tanımı
+# ============================================================================
+prompts:
+
+  - prompt_id: "P01_TABLE_DESCRIPTION"
+    purpose: "Her tablo için iş seviyesi açıklama üretmek"
+    input_from: ["01_metadata_raw", "02_data_profile"]
+    output_to: "03_semantic_catalog → tables[].business_description"
+
+    template: |
+      Aşağıdaki kaynak veritabanı tablosu hakkında iş seviyesi bir açıklama yaz.
+
+      ## Tablo Bilgileri
+      - Tablo adı: {table_name}
+      - Şema: {schema}
+      - Tahmini satır sayısı: {row_count}
+      - Kolon sayısı: {column_count}
+
+      ## Kolon Listesi
+      {column_list_with_types}
+
+      ## Kısıtlamalar (Constraints)
+      {constraints_list}
+
+      ## Foreign Key İlişkileri
+      - Giden FK'lar: {outgoing_fks}
+      - Gelen FK'lar: {incoming_fks}
+
+      ## Profiling Özeti
+      - En eski kayıt: {oldest_record}
+      - En yeni kayıt: {newest_record}
+      - Günlük ortalama yeni kayıt: {daily_avg_new}
+
+      ## Görev
+      Şu bilgileri üret (JSON formatında):
+      ```json
+      {{
+        "business_description": "3-5 cümle ile tablonun iş amacını açıkla",
+        "business_entity": "Bu tablonun temsil ettiği iş varlığı (ör: Müşteri, Sipariş)",
+        "entity_description": "İş varlığının yaşam döngüsü ve rolü",
+        "grain_description": "Her satır neyi temsil eder",
+        "source_system_guess": "Bu verinin hangi uygulamadan geldiğine dair tahmin",
+        "update_pattern": "Veri güncelleme kalıbı tahmini",
+        "soft_delete_column": "Varsa soft-delete kolonu (yoksa null)",
+        "cdc_column": "CDC için kullanılabilecek timestamp kolonu"
+      }}
+      ```
+
+  # ============================================================================
+  # PROMPT 2: Kolon Seviyesi Semantik Tanım
+  # ============================================================================
+  - prompt_id: "P02_COLUMN_SEMANTICS"
+    purpose: "Her kolon için iş anlamı, semantic tip ve DW rolü üretmek"
+    input_from: ["01_metadata_raw", "02_data_profile"]
+    output_to: "03_semantic_catalog → tables[].columns[]"
+
+    template: |
+      Aşağıdaki veritabanı kolonu hakkında semantik analiz yap.
+
+      ## Tablo Bağlamı
+      - Tablo: {table_name}
+      - Tablo açıklaması: {table_business_description}  (P01'den gelen)
+
+      ## Kolon Bilgileri
+      - Kolon adı: {column_name}
+      - Veri tipi: {data_type}
+      - Nullable: {is_nullable}
+      - Default değer: {column_default}
+      - Primary key'in parçası mı: {is_pk}
+      - Foreign key mi: {is_fk} → {fk_reference}
+      - Unique constraint var mı: {is_unique}
+
+      ## Profiling Sonuçları
+      - Toplam kayıt: {total_count}
+      - Benzersiz değer sayısı: {distinct_count}
+      - NULL oranı: {null_percentage}%
+      - Benzersizlik oranı: {uniqueness_ratio}
+      - Min/Max: {min_value} / {max_value}
+      - Ortalama: {mean_value}
+      - Tespit edilen pattern: {detected_pattern}
+      - En sık değerler: {top_k_values}
+      - Örnek değerler: {sample_values}
+
+      ## Görev
+      Şu bilgileri üret (JSON formatında):
+      ```json
+      {{
+        "business_name": "Kolon için Türkçe iş adı",
+        "business_description": "2-3 cümle ile kolonun iş anlamı",
+        "semantic_type": "Aşağıdakilerden biri seç:
+          surrogate_key | natural_business_key | alternate_business_key |
+          foreign_key | descriptive_attribute | categorical_attribute |
+          monetary_measure | quantity_measure | event_timestamp |
+          cdc_timestamp | soft_delete_flag | status_lifecycle |
+          reference_code",
+        "sensitivity": "non_sensitive | internal | business_confidential | pii",
+        "pii_details": {{
+          "is_pii": true/false,
+          "pii_type": "email_address | person_name | phone_number | physical_address | null",
+          "kvkk_category": "Kimlik Bilgisi | İletişim Bilgisi | null",
+          "masking_strategy": "Maskeleme formatı veya null"
+        }},
+        "dw_role": "Bu kolonun Data Vault modelindeki rolü açıkla:
+          HUB BUSINESS KEY | Satellite alanı | LINK FK | Teknik alan | etc.",
+        "is_candidate_business_key": true/false,
+        "bk_confidence": 0.0-1.0,
+        "bk_rationale": "Neden business key olarak uygun/uygun değil",
+        "data_quality_notes": ["Varsa kalite sorunları"],
+        "transformation_rules": ["Varsa dönüşüm kuralları"],
+        "analytics_value": "Bu kolonun analitik/raporlama değeri"
+      }}
+      ```
+
+  # ============================================================================
+  # PROMPT 3: Data Vault Model Önerisi
+  # ============================================================================
+  - prompt_id: "P03_DV_MODEL_SUGGESTION"
+    purpose: "Tüm tabloları analiz edip Data Vault model haritası üretmek"
+    input_from: ["P01 ve P02 çıktıları", "02_data_profile → relationships"]
+    output_to: "03_semantic_catalog → suggested_data_vault"
+
+    template: |
+      Aşağıdaki kaynak veritabanı tablolarını analiz ederek Data Vault 2.0
+      modeli öner.
+
+      ## Kaynak Tablolar ve İş Varlıkları
+      {table_summaries_from_p01_p02}
+
+      ## İlişki Haritası
+      {relationship_graph}
+
+      ## İmplicit İlişkiler (Profiling'den)
+      {implicit_relationships}
+
+      ## Kurallar
+      1. Her bağımsız iş varlığı bir HUB olmalıdır.
+      2. Hub'ın business key'i benzersiz, değişmez ve iş anlamlı olmalıdır.
+      3. İki hub arasındaki ilişki bir LINK olmalıdır.
+      4. Değişen özellikler SATELLITE'e taşınmalıdır.
+      5. Sık değişen ve nadir değişen alanlar ayrı satellite'lerde olmalıdır.
+      6. PII alanları ayrı satellite'te tutulmalıdır.
+      7. Her hub, link ve satellite için hash key formülü belirt.
+      8. Her satellite için SCD tipi (1 veya 2) ve change detection yöntemi belirt.
+
+      ## Görev
+      Şu yapıda JSON üret:
+      ```json
+      {{
+        "hubs": [
+          {{
+            "name": "hub_xxx",
+            "business_key": "kolon_adı",
+            "source_table": "tablo_adı",
+            "hash_key_formula": "MD5(UPPER(TRIM(business_key)))",
+            "rationale": "Neden bu bir hub?"
+          }}
+        ],
+        "links": [
+          {{
+            "name": "link_xxx_yyy",
+            "hubs": ["hub_xxx", "hub_yyy"],
+            "source_table": "tablo_adı",
+            "join_logic": "JOIN ifadesi",
+            "rationale": "Neden bu bir link?"
+          }}
+        ],
+        "satellites": [
+          {{
+            "name": "sat_xxx_yyy",
+            "parent": "hub veya link adı",
+            "scd_type": 1 veya 2,
+            "columns": ["kolon1", "kolon2"],
+            "change_detection": "HASH formülü",
+            "rationale": "Neden bu kolonlar aynı satellite'te?"
+          }}
+        ]
+      }}
+      ```
+
+  # ============================================================================
+  # PROMPT 4: Çapraz Tablo İş Kuralları
+  # ============================================================================
+  - prompt_id: "P04_BUSINESS_RULES"
+    purpose: "Tablolar arası iş kuralları ve hesaplama mantığı çıkarmak"
+    input_from: ["Tüm önceki çıktılar"]
+    output_to: "03_semantic_catalog → cross_table_business_rules"
+
+    template: |
+      Aşağıdaki kaynak veritabanı yapısını analiz ederek tablolar arası iş
+      kurallarını ve hesaplama mantıklarını tespit et.
+
+      ## Tablo ve Kolon Özetleri
+      {all_table_column_summaries}
+
+      ## İlişkiler
+      {relationship_map}
+
+      ## Görev
+      Tespit edilen iş kurallarını listele:
+      ```json
+      [
+        {{
+          "rule_id": "BR-XXX",
+          "name": "Kural adı",
+          "description": "Kuralın iş anlamı",
+          "sql_expression": "SQL ile ifade",
+          "affected_tables": ["tablo1", "tablo2"],
+          "dw_implementation": "DW'da nasıl uygulanmalı (Business Vault, Info Mart, vb.)",
+          "confidence": 0.0-1.0,
+          "needs_human_review": true/false
+        }}
+      ]
+      ```
+
+      Özellikle şunları ara:
+      - Tutarlılık kuralları (A tablosundaki toplam = B tablosundaki satırlar toplamı)
+      - Hesaplama mantıkları (Net gelir = brüt - iade)
+      - Durum makinesi kuralları (geçerli durum geçişleri)
+      - Referential integrity kuralları
+      - Temporal kuralları (order_date < delivery_date gibi)
+
+  # ============================================================================
+  # PROMPT 5: Veri Kalitesi Kuralı Önerisi
+  # ============================================================================
+  - prompt_id: "P05_QUALITY_RULES"
+    purpose: "Profiling sorunlarından DQ kontrol kuralları üretmek"
+    input_from: ["02_data_profile → data_quality_issues"]
+    output_to: "03_semantic_catalog → suggested_quality_rules"
+
+    template: |
+      Aşağıdaki veri kalitesi sorunları profiling sırasında tespit edildi.
+      Her biri için DW yükleme sürecinde çalıştırılacak kontrol kuralları üret.
+
+      ## Tespit Edilen Sorunlar
+      {quality_issues_list}
+
+      ## Görev
+      Her sorun için şu bilgileri üret:
+      ```json
+      [
+        {{
+          "id": "DQ-SEM-XXX",
+          "source_issue": "Hangi profiling sorununa karşılık geliyor",
+          "table": "tablo_adı",
+          "rule": "Kuralın Türkçe açıklaması",
+          "check_sql": "Kontrol SQL sorgusu",
+          "severity": "critical | warning | info",
+          "dw_action": "DW'da ne yapılmalı (filtrele, default ata, raporla vb.)",
+          "dbt_test_equivalent": "dbt test tanımı (varsa)"
+        }}
+      ]
+      ```

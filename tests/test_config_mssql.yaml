@@ -1,0 +1,45 @@
+source_connection:
+  dialect: mssql
+  host: localhost
+  port: 21433
+  database: master
+  schema: dbo
+  username: sa
+  password: "Test1234!"
+  options: {}
+
+scope:
+  include_tables:
+    - customers
+    - categories
+    - products
+    - orders
+    - order_items
+    - payments
+  exclude_tables: []
+  exclude_patterns: []
+
+metadata_extraction:
+  output_file: "tests/outputs/mssql_01_metadata.yaml"
+
+data_profiling:
+  enabled: true
+  output_file: "tests/outputs/mssql_02_profile.yaml"
+  row_sample_limit: 0
+  timeout_per_table_seconds: 60
+  column_profiling:
+    basic_stats: true
+    value_distribution: true
+    top_k_values: 10
+    pattern_detection: true
+    histogram_buckets: 20
+    sample_values_count: 5
+  table_profiling:
+    row_count: true
+    size_on_disk: true
+  relationship_discovery:
+    fk_based: true
+    name_based: true
+    value_based: true
+    name_similarity_threshold: 0.8
+    value_overlap_threshold: 0.7

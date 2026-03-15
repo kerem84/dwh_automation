@@ -1,0 +1,383 @@
+# ============================================================================
+# ŞABLON 01 — HAM METADATA ÇIKARIMI ÇIKTISI
+# ============================================================================
+# Bu dosya, kaynak veritabanından otomatik çıkarılan ham metadata bilgisidir.
+# Üretici: extract_metadata.py
+# Hiçbir yorumlama veya iş mantığı içermez — sadece teknik gerçekler.
+# ============================================================================
+
+extraction_metadata:
+  extracted_at: "2026-03-13T14:30:00Z"        # Çıkarım zamanı
+  source_database: "ecommerce_prod"
+  source_platform: "PostgreSQL 15.4"
+  source_schema: "public"
+  extraction_duration_seconds: 12.4
+  extractor_version: "1.0.0"
+
+# --- Veritabanı Genel Bilgisi ---
+database_info:
+  name: "ecommerce_prod"
+  platform: "PostgreSQL"
+  version: "15.4"
+  encoding: "UTF8"
+  collation: "tr_TR.UTF-8"
+  total_schemas: 1
+  total_tables: 8
+  total_views: 3
+  total_size_mb: 24500
+
+# --- Tablo Listesi ve DDL Bilgileri ---
+tables:
+
+  - table_name: "customers"
+    schema: "public"
+    table_type: "BASE TABLE"                   # BASE TABLE | VIEW | MATERIALIZED VIEW
+    row_count_estimate: 1250000                # pg_class.reltuples veya COUNT(*)
+    size_mb: 485
+    has_primary_key: true
+    has_triggers: true
+    table_comment: ""                          # DB seviyesinde COMMENT varsa
+    created_at_estimate: null                  # Bazı DB'lerde mevcut değil
+    last_vacuum: "2026-03-12T03:00:00Z"        # PostgreSQL'e özel
+    last_analyze: "2026-03-12T03:05:00Z"
+
+    # --- Kolon Bilgileri ---
+    columns:
+      - column_name: "customer_id"
+        ordinal_position: 1
+        data_type: "bigint"
+        character_maximum_length: null
+        numeric_precision: 64
+        numeric_scale: 0
+        is_nullable: false
+        column_default: "nextval('customers_customer_id_seq'::regclass)"
+        is_identity: true
+        identity_generation: "ALWAYS"          # ALWAYS | BY DEFAULT
+        column_comment: ""
+        is_generated: false
+
+      - column_name: "customer_uuid"
+        ordinal_position: 2
+        data_type: "uuid"
+        character_maximum_length: null
+        is_nullable: false
+        column_default: "gen_random_uuid()"
+        column_comment: ""
+
+      - column_name: "email"
+        ordinal_position: 3
+        data_type: "character varying"
+        character_maximum_length: 255
+        is_nullable: false
+        column_default: null
+        column_comment: ""
+
+      - column_name: "full_name"
+        ordinal_position: 4
+        data_type: "character varying"
+        character_maximum_length: 200
+        is_nullable: false
+        column_default: null
+        column_comment: ""
+
+      - column_name: "phone"
+        ordinal_position: 5
+        data_type: "character varying"
+        character_maximum_length: 20
+        is_nullable: true
+        column_default: null
+        column_comment: ""
+
+      - column_name: "customer_segment"
+        ordinal_position: 6
+        data_type: "character varying"
+        character_maximum_length: 20
+        is_nullable: true
+        column_default: null
+        column_comment: ""
+
+      - column_name: "registration_date"
+        ordinal_position: 7
+        data_type: "timestamp without time zone"
+        is_nullable: false
+        column_default: "CURRENT_TIMESTAMP"
+        column_comment: ""
+
+      - column_name: "is_deleted"
+        ordinal_position: 8
+        data_type: "boolean"
+        is_nullable: false
+        column_default: "false"
+        column_comment: ""
+
+      - column_name: "updated_at"
+        ordinal_position: 9
+        data_type: "timestamp without time zone"
+        is_nullable: false
+        column_default: "CURRENT_TIMESTAMP"
+        column_comment: ""
+
+    # --- Kısıtlamalar (Constraints) ---
+    constraints:
+      - constraint_name: "customers_pkey"
+        constraint_type: "PRIMARY KEY"
+        columns: ["customer_id"]
+
+      - constraint_name: "customers_uuid_unique"
+        constraint_type: "UNIQUE"
+        columns: ["customer_uuid"]
+
+      - constraint_name: "customers_email_unique"
+        constraint_type: "UNIQUE"
+        columns: ["email"]
+
+      - constraint_name: "customers_segment_check"
+        constraint_type: "CHECK"
+        definition: "customer_segment IN ('bronze','silver','gold','platinum','vip')"
+        columns: ["customer_segment"]
+
+    # --- İndeksler ---
+    indexes:
+      - index_name: "customers_pkey"
+        columns: ["customer_id"]
+        is_unique: true
+        is_primary: true
+        index_type: "btree"
+        size_mb: 28
+
+      - index_name: "idx_customers_uuid"
+        columns: ["customer_uuid"]
+        is_unique: true
+        is_primary: false
+        index_type: "btree"
+        size_mb: 42
+
+      - index_name: "idx_customers_email"
+        columns: ["email"]
+        is_unique: true
+        is_primary: false
+        index_type: "btree"
+        size_mb: 65
+
+      - index_name: "idx_customers_segment"
+        columns: ["customer_segment"]
+        is_unique: false
+        is_primary: false
+        index_type: "btree"
+        size_mb: 18
+
+      - index_name: "idx_customers_updated_at"
+        columns: ["updated_at"]
+        is_unique: false
+        is_primary: false
+        index_type: "btree"
+        size_mb: 28
+
+    # --- Foreign Key'ler (Bu tablodan dışarı) ---
+    foreign_keys_outgoing: []
+
+    # --- Foreign Key'ler (Dışarıdan bu tabloya) ---
+    foreign_keys_incoming:
+      - constraint_name: "fk_orders_customer"
+        from_table: "orders"
+        from_columns: ["customer_id"]
+        to_columns: ["customer_id"]
+        on_delete: "RESTRICT"
+        on_update: "CASCADE"
+
+      - constraint_name: "fk_addresses_customer"
+        from_table: "customer_addresses"
+        from_columns: ["customer_id"]
+        to_columns: ["customer_id"]
+        on_delete: "CASCADE"
+        on_update: "CASCADE"
+
+    # --- Trigger'lar ---
+    triggers:
+      - trigger_name: "trg_customers_updated_at"
+        event: "BEFORE UPDATE"
+        timing: "FOR EACH ROW"
+        function_name: "update_updated_at_column"
+        definition: "SET NEW.updated_at = CURRENT_TIMESTAMP"
+
+    # --- Sequence'lar ---
+    sequences:
+      - sequence_name: "customers_customer_id_seq"
+        data_type: "bigint"
+        current_value: 1251001
+        increment_by: 1
+        min_value: 1
+        max_value: 9223372036854775807
+
+  # --- (Diğer tablolar aynı yapıda devam eder) ---
+  - table_name: "orders"
+    schema: "public"
+    table_type: "BASE TABLE"
+    row_count_estimate: 8500000
+    size_mb: 2100
+    has_primary_key: true
+    has_triggers: true
+    table_comment: ""
+
+    columns:
+      - column_name: "order_id"
+        ordinal_position: 1
+        data_type: "bigint"
+        is_nullable: false
+        column_default: "nextval('orders_order_id_seq'::regclass)"
+        is_identity: true
+
+      - column_name: "order_number"
+        ordinal_position: 2
+        data_type: "character varying"
+        character_maximum_length: 20
+        is_nullable: false
+
+      - column_name: "customer_id"
+        ordinal_position: 3
+        data_type: "bigint"
+        is_nullable: false
+
+      - column_name: "order_status"
+        ordinal_position: 4
+        data_type: "character varying"
+        character_maximum_length: 20
+        is_nullable: false
+
+      - column_name: "order_date"
+        ordinal_position: 5
+        data_type: "timestamp without time zone"
+        is_nullable: false
+
+      - column_name: "order_total"
+        ordinal_position: 6
+        data_type: "numeric"
+        numeric_precision: 12
+        numeric_scale: 2
+        is_nullable: false
+
+      - column_name: "discount_amount"
+        ordinal_position: 7
+        data_type: "numeric"
+        numeric_precision: 10
+        numeric_scale: 2
+        is_nullable: true
+        column_default: "0.00"
+
+      - column_name: "shipping_address_id"
+        ordinal_position: 8
+        data_type: "bigint"
+        is_nullable: true
+
+      - column_name: "payment_method"
+        ordinal_position: 9
+        data_type: "character varying"
+        character_maximum_length: 30
+        is_nullable: false
+
+      - column_name: "channel"
+        ordinal_position: 10
+        data_type: "character varying"
+        character_maximum_length: 15
+        is_nullable: false
+
+      - column_name: "created_at"
+        ordinal_position: 11
+        data_type: "timestamp without time zone"
+        is_nullable: false
+
+      - column_name: "updated_at"
+        ordinal_position: 12
+        data_type: "timestamp without time zone"
+        is_nullable: false
+
+    constraints:
+      - constraint_name: "orders_pkey"
+        constraint_type: "PRIMARY KEY"
+        columns: ["order_id"]
+      - constraint_name: "orders_number_unique"
+        constraint_type: "UNIQUE"
+        columns: ["order_number"]
+      - constraint_name: "orders_status_check"
+        constraint_type: "CHECK"
+        definition: "order_status IN ('pending','payment_pending','confirmed','preparing','shipped','delivered','cancelled')"
+
+    indexes:
+      - index_name: "orders_pkey"
+        columns: ["order_id"]
+        is_unique: true
+        is_primary: true
+        index_type: "btree"
+      - index_name: "idx_orders_customer"
+        columns: ["customer_id"]
+        is_unique: false
+        index_type: "btree"
+      - index_name: "idx_orders_date"
+        columns: ["order_date"]
+        is_unique: false
+        index_type: "btree"
+      - index_name: "idx_orders_status"
+        columns: ["order_status"]
+        is_unique: false
+        index_type: "btree"
+      - index_name: "idx_orders_updated_at"
+        columns: ["updated_at"]
+        is_unique: false
+        index_type: "btree"
+
+    foreign_keys_outgoing:
+      - constraint_name: "fk_orders_customer"
+        to_table: "customers"
+        from_columns: ["customer_id"]
+        to_columns: ["customer_id"]
+        on_delete: "RESTRICT"
+        on_update: "CASCADE"
+      - constraint_name: "fk_orders_address"
+        to_table: "customer_addresses"
+        from_columns: ["shipping_address_id"]
+        to_columns: ["address_id"]
+        on_delete: "SET NULL"
+        on_update: "CASCADE"
+
+    foreign_keys_incoming:
+      - constraint_name: "fk_items_order"
+        from_table: "order_items"
+        from_columns: ["order_id"]
+        to_columns: ["order_id"]
+      - constraint_name: "fk_refunds_order"
+        from_table: "refunds"
+        from_columns: ["order_id"]
+        to_columns: ["order_id"]
+
+    triggers:
+      - trigger_name: "trg_orders_updated_at"
+        event: "BEFORE UPDATE"
+        timing: "FOR EACH ROW"
+        function_name: "update_updated_at_column"
+
+# --- VIEW Listesi ---
+views:
+  - view_name: "v_active_customers"
+    schema: "public"
+    definition: >
+      SELECT customer_id, customer_uuid, email, full_name, customer_segment
+      FROM customers WHERE is_deleted = false
+    columns:
+      - { column_name: "customer_id", data_type: "bigint" }
+      - { column_name: "customer_uuid", data_type: "uuid" }
+      - { column_name: "email", data_type: "character varying" }
+      - { column_name: "full_name", data_type: "character varying" }
+      - { column_name: "customer_segment", data_type: "character varying" }
+
+# --- İlişki Haritası (FK tabanlı) ---
+relationship_graph:
+  edges:
+    - { from: "orders.customer_id", to: "customers.customer_id", type: "FK" }
+    - { from: "orders.shipping_address_id", to: "customer_addresses.address_id", type: "FK" }
+    - { from: "order_items.order_id", to: "orders.order_id", type: "FK" }
+    - { from: "order_items.product_id", to: "products.product_id", type: "FK" }
+    - { from: "products.category_id", to: "categories.category_id", type: "FK" }
+    - { from: "categories.parent_category_id", to: "categories.category_id", type: "FK (self)" }
+    - { from: "customer_addresses.customer_id", to: "customers.customer_id", type: "FK" }
+    - { from: "inventory.product_id", to: "products.product_id", type: "FK" }
+    - { from: "refunds.order_id", to: "orders.order_id", type: "FK" }

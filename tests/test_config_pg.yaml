@@ -1,0 +1,75 @@
+source_connection:
+  dialect: postgresql
+  host: localhost
+  port: 5432
+  database: mockdb
+  schema: public
+  username: testuser
+  password: "Test1234!"
+  options: {}
+
+scope:
+  include_tables: []
+  exclude_tables: []
+  exclude_patterns: []
+
+metadata_extraction:
+  output_file: "tests/outputs/pg_01_metadata.yaml"
+
+data_profiling:
+  enabled: true
+  output_file: "tests/outputs/pg_02_profile.yaml"
+  row_sample_limit: 0
+  timeout_per_table_seconds: 60
+  column_profiling:
+    basic_stats: true
+    value_distribution: true
+    top_k_values: 10
+    pattern_detection: true
+    histogram_buckets: 20
+    sample_values_count: 5
+  table_profiling:
+    row_count: true
+    size_on_disk: true
+  relationship_discovery:
+    fk_based: true
+    name_based: true
+    value_based: true
+    name_similarity_threshold: 0.8
+    value_overlap_threshold: 0.7
+
+semantic_catalog:
+  enabled: true
+  output_file: "tests/outputs/pg_03_semantic_catalog.yaml"
+  business_context:
+    domain: "B2C e-ticaret platformu"
+    description: "Elektronik, giyim, ev & yaşam kategorilerinde online satış"
+    primary_currency: "TRY"
+
+agent_pipeline:
+  enabled: true
+  llm:
+    provider: "openrouter"
+    base_url: "https://openrouter.ai/api/v1"
+    model: "minimax/minimax-m2.5"
+    temperature: 0.0
+    max_tokens: 4096
+    max_retries: 3
+  max_concurrent: 5
+  small_table_threshold: 10
+  agents:
+    source_expert:
+      batch_columns: true
+      max_columns_per_batch: 20
+    target_expert:
+      methodology: "data_vault_2.0"
+      include_pii_satellites: true
+    mapping_agent:
+      max_clarification_rounds: 2
+      include_business_rules: true
+      include_quality_rules: true
+  checkpointing:
+    enabled: true
+    backend: "sqlite"
+    db_path: ".checkpoints/pipeline.db"
+  output_file: "tests/outputs/pg_03_semantic_catalog_agents.yaml"
