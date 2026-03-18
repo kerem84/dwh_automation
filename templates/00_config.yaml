@@ -138,3 +138,33 @@ output:
   combined_output_file: "outputs/04_step1_combined_output.yaml"
   generate_summary_report: true
   summary_report_file: "outputs/05_step1_summary_report.md"
+
+# --- Mapping Excel Çıktısı (Stage 4) ---
+mapping_excel:
+  modul: ""                          # Modul adı (ör: "YOLCU"), CLI ile override edilebilir
+  target_schema: "dwh"               # Hedef DWH şema adı
+  naming_convention:
+    table_prefixes:
+      hub: "h_"
+      link: "l_"
+      satellite: "s_"
+      fact: "f_"
+      dimension: "d_"
+      default: "f_"                  # DV2 türü belirlenemezse kullanılır
+    column_case: "snake_case"        # snake_case | as_is
+  surrogate_key:
+    name: "{table}_id"
+    description: "Surrogate Key"
+    master_detail: "Master"
+  generated_metadata_columns:
+    - name: "yukleme_tarihi"
+      description: "ETL Yukleme Tarihi"
+    - name: "yukleyen"
+      description: "Yukleyen Proses/Kullanici"
+    - name: "guncelleme_tarihi"
+      description: "Son Guncelleme Tarihi"
+    - name: "guncelleyen"
+      description: "Guncelleyen Proses/Kullanici"
+    - name: "kaynak_tablo"
+      description: "Kaynak Tablo Adi"
+  output_file: "outputs/06_mapping.xlsx"
