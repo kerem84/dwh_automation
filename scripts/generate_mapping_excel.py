@@ -307,7 +307,6 @@ class ExcelWriter:
               attribute_rows: list[dict]) -> None:
         """İki sheet'li Excel dosyası yaz."""
         from openpyxl import Workbook
-        from openpyxl.styles import Font, PatternFill, Alignment
 
         wb = Workbook()
 
